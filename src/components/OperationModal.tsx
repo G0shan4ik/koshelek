@@ -13,7 +13,7 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
   const [categoryId, setCategoryId] = useState<string | null>(operation?.category_id ?? null)
   const [date, setDate] = useState(operation?.date ?? todayISO())
   const [note, setNote] = useState(operation?.note ?? '')
-  const [safeAmount, setSafeAmount] = useState('')
+  const [fullTarget, setFullTarget] = useState<string | null>(null)
   const [sideAmounts, setSideAmounts] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -21,8 +21,13 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
   const cats = categories.filter(c => c.type === type)
   const safe = stashes.find(s => s.kind === 'safe')
   const piggies = stashes.filter(s => s.kind === 'piggy' && (s.status ?? 'open') === 'open')
+  const targets = safe ? [safe, ...piggies] : piggies
+  const sideValue = (id: string) => {
+    if (fullTarget) return id === fullTarget ? amount : ''
+    return sideAmounts[id] ?? ''
+  }
   const isForeign = currency !== settings.currency
-  const currencyOptions = [settings.currency, ...settings.currencies]
+  const currencyOptions = [...new Set([settings.currency, ...settings.currencies, currency])]
 
   useEffect(() => {
     if (currency === settings.currency) {
@@ -69,9 +74,9 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
       return
     }
     const allocations = !operation && type === 'income'
-      ? [...(safe ? [safe] : []), ...piggies].map(stash => ({
+      ? targets.map(stash => ({
           stash,
-          cents: Math.round(parseSide(stash.kind === 'safe' ? safeAmount : sideAmounts[stash.id] ?? '') * 100)
+          cents: Math.round(parseSide(sideValue(stash.id)) * 100)
         }))
       : []
     if (allocations.some(a => !Number.isFinite(a.cents) || a.cents < 0)) {
@@ -105,9 +110,11 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
       const fullNote = [note.trim(), parts.length > 0 ? `из них ${parts.join(', ')}` : '']
         .filter(Boolean)
         .join(' · ')
+      const keepAmount = operation && operation.currency === currency &&
+        operation.amount_orig === value && operation.rate === rate
       const input = {
         type,
-        amount: Math.round(valueCents * rate) / 100,
+        amount: keepAmount ? operation.amount : Math.round(valueCents * rate) / 100,
         category_id: categoryId,
         note: fullNote || null,
         date,
@@ -227,43 +234,38 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
                 Отложить с дохода, {currency}
               </label>
               <div className="setaside">
-                <div className="setaside-col">
-                  <span className="setaside-label">
-                    <span className="op-icon" style={{ background: (safe?.color ?? '#ffd60a') + '26' }}>
-                      {safe?.icon ?? '🔐'}
-                    </span>
-                    В сейф
-                  </span>
-                  <input
-                    className="input setaside-input"
-                    inputMode="decimal"
-                    placeholder="0"
-                    value={safeAmount}
-                    onChange={e => setSafeAmount(e.target.value.replace(/[^\d.,]/g, '').slice(0, 15))}
-                  />
-                </div>
-                {piggies.map(p => (
-                  <div className="setaside-col" key={p.id}>
-                    <span className="setaside-label">
-                      <span className="op-icon" style={{ background: p.color + '26' }}>
-                        {p.icon}
-                      </span>
-                      {p.name}
-                    </span>
-                    <input
-                      className="input setaside-input"
-                      inputMode="decimal"
-                      placeholder="0"
-                      value={sideAmounts[p.id] ?? ''}
-                      onChange={e =>
-                        setSideAmounts(prev => ({
-                          ...prev,
-                          [p.id]: e.target.value.replace(/[^\d.,]/g, '').slice(0, 15)
-                        }))
-                      }
-                    />
-                  </div>
-                ))}
+                {targets.map(p => {
+                  const name = p.kind === 'safe' ? 'В сейф' : p.name
+                  return (
+                    <div className="setaside-col" key={p.id}>
+                      <div className="setaside-label">
+                        <span className="op-icon" style={{ background: p.color + '26' }}>{p.icon}</span>
+                        <span className="setaside-name">{name}</span>
+                        <label className="setaside-all">
+                          <input
+                            type="checkbox"
+                            aria-label={`Весь доход · ${name}`}
+                            checked={fullTarget === p.id}
+                            onChange={e => setFullTarget(e.target.checked ? p.id : null)}
+                          />
+                          Весь доход
+                        </label>
+                      </div>
+                      <input
+                        className="input setaside-input"
+                        aria-label={`${name}, ${currency}`}
+                        inputMode="decimal"
+                        placeholder="0"
+                        disabled={fullTarget !== null}
+                        value={sideValue(p.id)}
+                        onChange={e => {
+                          const next = e.target.value.replace(/[^\d.,]/g, '').slice(0, 15)
+                          setSideAmounts(prev => ({ ...prev, [p.id]: next }))
+                        }}
+                      />
+                    </div>
+                  )
+                })}
                 {piggies.length === 0 && (
                   <span className="setaside-hint muted small">
                     копилок пока нет — создать можно во вкладке «Копилка»

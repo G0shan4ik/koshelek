@@ -265,6 +265,67 @@ try {
   await page.click('.segmented button:has-text("Сейф")')
   check('сейф_в_евро', (await moveText()).includes('+40 €') && (await moveText()).includes('140 ₽'))
 
+  // Сценарий редактирования 60 EUR при базовой валюте BYN в чистом профиле.
+  const byn = await browser.newPage({ viewport: { width: 375, height: 812 } })
+  byn.on('pageerror', e => pageErrors.push(e.message))
+  await byn.goto(BASE)
+  await byn.click('.nav-item:has-text("Настройки")')
+  await byn.selectOption('.page select', 'BYN')
+  await byn.fill('.rate-add input', 'EUR')
+  await byn.click('.rate-add .btn')
+  await byn.click('.nav-item:has-text("Копилка")')
+  await byn.click('.card.empty button')
+  await byn.fill('.modal-sheet input.input', 'Отложенные')
+  const saveByn = async () => {
+    await byn.click('.modal-sheet button[type="submit"]')
+    await byn.waitForSelector('.modal-sheet', { state: 'detached' })
+  }
+  await saveByn()
+  await byn.click('.nav-item:has-text("Обзор")')
+  await byn.click('.fab')
+  await byn.click('.type-toggle button:has-text("Доход")')
+  await byn.selectOption('.modal-sheet select', 'EUR')
+  await byn.fill('.rate-block input', '3,2117')
+  await byn.fill('.amount-input', '50')
+  const safeAll = byn.getByLabel('Весь доход · В сейф')
+  const piggyAll = byn.getByLabel('Весь доход · Отложенные')
+  const side = byn.locator('.setaside-input')
+  await side.last().fill('12')
+  await piggyAll.check()
+  await byn.fill('.amount-input', '60')
+  check('вся_сумма_следует_за_доходом', await side.last().inputValue() === '60')
+  await safeAll.check()
+  check('одна_цель_для_всего_дохода', !(await piggyAll.isChecked()) &&
+    await side.first().inputValue() === '60' && await side.last().inputValue() === '')
+  await safeAll.uncheck()
+  check('возврат_к_ручному_распределению', await side.last().inputValue() === '12')
+  await safeAll.check()
+  await saveByn()
+  await byn.reload()
+  const openIncome = async () => {
+    await byn.click('.nav-item:has-text("История")')
+    await byn.click('.op-row')
+    await byn.waitForSelector('.rate-preview')
+  }
+  await openIncome()
+  const correctAmount = async () => (await byn.inputValue('.amount-input')) === '60' &&
+    (await byn.inputValue('.modal-sheet select')) === 'EUR' &&
+    (await byn.inputValue('.rate-block input')) === '3,2117' &&
+    norm(await byn.textContent('.rate-preview')).includes('192,7 BYN')
+  check('редактирование_60_EUR', await correctAmount())
+  await byn.fill('input[placeholder="Например: продукты на неделю"]', 'Новое название')
+  await saveByn()
+  await byn.reload()
+  await openIncome()
+  check('переименование_без_повторной_конвертации', await correctAmount() &&
+    await byn.inputValue('input[placeholder="Например: продукты на неделю"]') === 'Новое название')
+  await byn.getByLabel('Закрыть', { exact: true }).click()
+  await byn.click('.nav-item:has-text("Настройки")')
+  await byn.click('.segmented button:has-text("Сейф")')
+  check('одно_пополнение_на_60_евро', await byn.locator('.move-row').count() === 1 &&
+    norm(await byn.textContent('.move-row')).includes('+60 €'))
+  await byn.close()
+
   check('нет_ошибок_в_консоли', pageErrors.length === 0)
   if (pageErrors.length > 0) results.push('pageerrors: ' + pageErrors.join(' | '))
 

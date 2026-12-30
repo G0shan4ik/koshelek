@@ -313,6 +313,31 @@ h3 {
   border-radius: 9px;
 }
 
+.setaside-name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.setaside-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.setaside-all input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #7265ff;
+}
+
+.setaside-input:disabled {
+  opacity: 0.75;
+}
+
 .setaside-input {
   width: 100%;
 }
