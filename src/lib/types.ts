@@ -47,6 +47,7 @@ export interface Stash {
 export type StashInput = Omit<Stash, 'id' | 'created_at'>
 
 export interface StashMove {
+  debt?: boolean
   id: string
   stash_id: string
   type: 'in' | 'out'

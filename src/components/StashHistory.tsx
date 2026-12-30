@@ -4,7 +4,7 @@ import { formatMoney, formatOrig } from '../lib/format'
 import { StashMove } from '../lib/types'
 
 export function StashHistory({ moves, currency }: { moves: StashMove[]; currency: string }) {
-  const { deleteStashMove, stashes } = useApp()
+  const { deleteStashMove, cancelDebtEntry, stashes } = useApp()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const remove = async (m: StashMove) => {
@@ -18,7 +18,7 @@ export function StashHistory({ moves, currency }: { moves: StashMove[]; currency
       ? `Удалить пополнение на ${original}? В доступный баланс вернётся ${base}.`
       : `Удалить снятие на ${original}? Деньги вернутся в ${target}. Доступный баланс уменьшится на ${base}.`
     const details = [
-      question,
+      m.debt ? 'Отменить запись в разделе «Долги» и вернуть прежний остаток счёта?' : question,
       m.operation_id && deposit && 'Сам доход сохранится.',
       stash.status === 'closed' && 'Копилка снова откроется.',
       m.note === 'Копилка разбита' && 'Отдельный расход за разбитую копилку останется в истории расходов.'
@@ -27,7 +27,8 @@ export function StashHistory({ moves, currency }: { moves: StashMove[]; currency
     setBusy(true)
     setError('')
     try {
-      await deleteStashMove(m.id)
+      if (m.debt) await cancelDebtEntry(m.id)
+      else await deleteStashMove(m.id)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось удалить движение.')
     } finally {

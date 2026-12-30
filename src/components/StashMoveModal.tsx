@@ -30,7 +30,8 @@ export function StashMoveModal({ stash, initialType, onClose }: Props) {
           .filter(m => m.stash_id === stash.id && m.currency === currency)
           .reduce((s, m) => s + (m.type === 'in' ? m.amount_orig : -m.amount_orig), 0)
       : null
-  const currencyOptions = [settings.currency, ...settings.currencies]
+  const currencyOptions = [...new Set([settings.currency, ...settings.currencies,
+    ...stashMoves.filter(m => m.stash_id === stash.id).map(m => m.currency)])]
 
   useEffect(() => {
     if (currency === settings.currency) {

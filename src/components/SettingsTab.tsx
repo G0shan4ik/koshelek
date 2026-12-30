@@ -1,13 +1,13 @@
-import { ChangeEvent, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { CURRENCIES, formatMoney, formatOrig } from '../lib/format'
-import { exportCsv, exportJson, importJson } from '../lib/files'
+import { Debts } from './Debts'
 import { Category, Stash } from '../lib/types'
 import { StashHistory } from './StashHistory'
 import { CategoryModal } from './CategoryModal'
 import { StashMoveModal } from './StashMoveModal'
 
-type Section = 'profile' | 'categories' | 'safe' | 'data'
+type Section = 'profile' | 'categories' | 'safe' | 'debts'
 
 export function SettingsTab() {
   const {
@@ -20,11 +20,8 @@ export function SettingsTab() {
     profile,
     signOut,
     changePassword,
-    resetLocalData,
-    importLocalData,
     stashes,
     stashMoves,
-    fx,
     manualRates,
     overrideRate,
     addCurrency,
@@ -39,7 +36,6 @@ export function SettingsTab() {
   const [passMsg, setPassMsg] = useState<string | null>(null)
   const [passErr, setPassErr] = useState<string | null>(null)
   const [passBusy, setPassBusy] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
   const cur = settings.currency
 
   const expenseCats = categories.filter(c => c.type === 'expense')
@@ -59,20 +55,6 @@ export function SettingsTab() {
   const safeRateOf = (code: string, v: { orig: number; base: number }): number =>
     rateFor(code) ?? (v.orig !== 0 ? v.base / v.orig : 1)
   const safeTotal = safeHoldings.reduce((s, [code, v]) => s + v.orig * safeRateOf(code, v), 0)
-
-  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const data = await importJson(file)
-      if (window.confirm('Заменить текущие данные данными из файла?')) {
-        importLocalData(data.categories, data.operations, data.stashes, data.stashMoves)
-      }
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Ошибка импорта')
-    }
-  }
 
   const submitPass = async () => {
     setPassErr(null)
@@ -121,8 +103,8 @@ export function SettingsTab() {
         <button className={section === 'safe' ? 'active' : ''} onClick={() => setSection('safe')}>
           Сейф
         </button>
-        <button className={section === 'data' ? 'active' : ''} onClick={() => setSection('data')}>
-          Данные
+        <button className={section === 'debts' ? 'active' : ''} onClick={() => setSection('debts')}>
+          Долги
         </button>
       </div>
 
@@ -142,7 +124,7 @@ export function SettingsTab() {
               <div className="profile-info">
                 <div className="profile-badge">💾 Локальный режим</div>
                 <p className="muted">
-                  Данные хранятся только в этом браузере. Чтобы синхронизировать их между ПК и телефоном, подключи
+                  Долги хранятся только в этом браузере. Чтобы синхронизировать их между ПК и телефоном, подключи
                   Supabase — инструкция в README проекта.
                 </p>
               </div>
@@ -162,7 +144,7 @@ export function SettingsTab() {
               <div className="rate-rows">
                 {settings.currencies.map(code => {
                   const manual = manualRates.find(r => r.code === code)
-                  const auto = fx[code]
+                  const auto = rateFor(code) ?? undefined
                   return (
                     <div className="rate-row" key={code}>
                       <span className="rate-code">{code}</span>
@@ -303,44 +285,7 @@ export function SettingsTab() {
         </>
       )}
 
-      {section === 'data' && (
-        <>
-          <section className="card">
-            <h3>Экспорт</h3>
-            <div className="btn-col">
-              <button className="btn btn-secondary" onClick={() => exportCsv(operations, settings.currency)}>
-                Скачать CSV (для Excel)
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => exportJson(operations, categories, stashes, stashMoves)}
-              >
-                Скачать резервную копию (JSON)
-              </button>
-            </div>
-          </section>
-
-          {mode === 'local' && (
-            <section className="card">
-              <h3>Импорт и сброс</h3>
-              <div className="btn-col">
-                <button className="btn btn-secondary" onClick={() => fileRef.current?.click()}>
-                  Восстановить из копии (JSON)
-                </button>
-                <button
-                  className="btn btn-danger"
-                  onClick={() => {
-                    if (window.confirm('Удалить ВСЕ локальные данные безвозвратно?')) resetLocalData()
-                  }}
-                >
-                  Удалить все данные
-                </button>
-              </div>
-              <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onFile} />
-            </section>
-          )}
-        </>
-      )}
+      {section === 'debts' && <Debts />}
 
       {editingCat && (
         <CategoryModal category={editingCat === 'new' ? null : editingCat} onClose={() => setEditingCat(null)} />

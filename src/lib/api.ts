@@ -79,6 +79,28 @@ function normalizeMove(row: Partial<StashMove> & { id: string }): StashMove {
   }
 }
 
+// Загружаем также старые займы, даже когда их возвраты уже на другой странице.
+async function historyRows(table: 'operations' | 'stash_moves') {
+  if (!supabase) throw new Error('Нет подключения к Supabase')
+  const rows: unknown[] = []
+  const pageSize = 500
+  let total: number | null = null
+  do {
+    const { data, error, count } = await supabase.from(table)
+      .select(table === 'operations' ? '*, categories(*)' : '*', rows.length ? {} : { count: 'exact' })
+      .order('date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(rows.length, rows.length + pageSize - 1)
+    if (error) throw error
+    if (!data?.length) break
+    total ??= count
+    rows.push(...data)
+    if (total === null && data.length < pageSize) break
+  } while (total === null || rows.length < total)
+  return rows
+}
+
 export const api = {
   onAuthChange(cb: (userId: string | null, email: string | null) => void): () => void {
     if (!supabase) {
@@ -168,13 +190,8 @@ export const api = {
 
   async listOperations(): Promise<Operation[]> {
     if (!supabase) return localStore.listOperations()
-    const { data, error } = await supabase
-      .from('operations')
-      .select('*, categories(*)')
-      .order('date', { ascending: false })
-      .order('created_at', { ascending: false })
-    if (error) throw error
-    return ((data ?? []) as unknown as OpRow[]).map(normalizeOp)
+    const rows = await historyRows('operations')
+    return (rows as OpRow[]).map(normalizeOp)
   },
 
   async addOperation(input: OperationInput): Promise<Operation> {
@@ -309,13 +326,8 @@ export const api = {
 
   async listStashMoves(): Promise<StashMove[]> {
     if (!supabase) return localStore.listStashMoves()
-    const { data, error } = await supabase
-      .from('stash_moves')
-      .select('*')
-      .order('date', { ascending: false })
-      .order('created_at', { ascending: false })
-    if (error) throw error
-    return ((data ?? []) as StashMove[]).map(normalizeMove)
+    const rows = await historyRows('stash_moves')
+    return (rows as StashMove[]).map(normalizeMove)
   },
 
   async deleteStashMove(id: string): Promise<void> {

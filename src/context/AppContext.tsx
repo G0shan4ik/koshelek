@@ -1,5 +1,6 @@
-﻿import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react'
+﻿import { createContext, useMemo, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react'
 import { api, cloudEnabled, fetchFxRates, readFxCache } from '../lib/api'
+import { accountCents, Debt, ledger } from '../lib/debts'
 import { localStore } from '../lib/localStore'
 import {
   Category,
@@ -34,6 +35,9 @@ interface AppContextValue {
   email: string | null
   profile: Profile | null
   operations: Operation[]
+  debts: Debt[]
+  available: number
+  cancelDebtEntry: (id: string) => Promise<void>
   categories: Category[]
   stashes: Stash[]
   stashMoves: StashMove[]
@@ -86,7 +90,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [operations, setOperations] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [stashes, setStashes] = useState<Stash[]>([])
-  const [stashMoves, setStashMoves] = useState<StashMove[]>([])
+  const [storedMoves, setStashMoves] = useState<StashMove[]>([])
+  const book = useMemo(() => ledger(operations, storedMoves, stashes), [operations, storedMoves, stashes])
+  const { stashMoves } = book
   const [dataLoading, setDataLoading] = useState(true)
   const [offline, setOffline] = useState(false)
   const [settings, setSettings] = useState<Settings>(() => {
@@ -189,11 +195,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId || offline) return
     try {
-      localStorage.setItem(cacheKey(userId), JSON.stringify({ operations, categories, stashes, stashMoves }))
+      localStorage.setItem(cacheKey(userId), JSON.stringify({ operations, categories, stashes, stashMoves: storedMoves }))
     } catch {
       return
     }
-  }, [operations, categories, stashes, stashMoves, userId, offline])
+  }, [operations, categories, stashes, storedMoves, userId, offline])
 
   useEffect(() => {
     try {
@@ -309,6 +315,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setStashMoves(prev => sortByDateDesc([move, ...prev]))
   }
 
+  const cancelDebtEntry = async (id: string): Promise<void> => {
+    const debt = book.debts.find(d => d.first.id === id || d.payments.some(p => p.id === id))
+    if (!debt) throw new Error('Не удалось найти долг.')
+    if (debt.first.id === id && debt.payments.length) throw new Error('Сначала отмени возвраты.')
+    const entry = debt.first.id === id ? debt.first : debt.payments.find(p => p.id === id)!
+    const account = stashes.find(s => s.id === entry.meta.account)
+    if (account?.status === 'closed') throw new Error('Сначала открой копилку, отменив её закрытие.')
+    if (entry.type === 'income') {
+      const have = accountCents(account, entry.currency, stashMoves, book.available)
+      const need = Math.round((account?.kind === 'safe' ? entry.amount_orig : entry.amount) * 100)
+      if (have < need) throw new Error('Недостаточно денег на счёте для отмены.')
+    }
+    await api.deleteOperation(id)
+    setOperations(prev => prev.filter(o => o.id !== id))
+  }
+
   const deleteStashMove = async (id: string): Promise<void> => {
     const move = stashMoves.find(m => m.id === id)
     const stash = stashes.find(s => s.id === move?.stash_id)
@@ -410,7 +432,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (code === settings.currency) return 1
     const manual = manualRates.find(r => r.code === code)
     if (manual) return manual.rate
-    return fx[code] ?? null
+    const base = settings.currency === 'BYN' ? 1 : fx[settings.currency]
+    const quote = code === 'BYN' ? 1 : fx[code]
+    return base && quote ? Math.round(quote / base * 1e6) / 1e6 : null
   }
 
   const addCurrency = (code: string): void => {
@@ -465,7 +489,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     userId,
     email,
     profile,
-    operations,
+    operations: book.operations,
+    available: book.available,
+    debts: book.debts,
+    cancelDebtEntry,
     categories,
     stashes,
     stashMoves,

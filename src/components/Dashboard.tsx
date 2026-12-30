@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { formatMoney } from '../lib/format'
-import { groupByCategory, movesNet, sumByType, totalBalance } from '../lib/stats'
+import { groupByCategory, sumByType } from '../lib/stats'
 import { Operation } from '../lib/types'
 import { CategoryLegend, DonutChart } from './DonutChart'
 import { PeriodPicker } from './PeriodPicker'
@@ -24,7 +24,7 @@ function greeting(): string {
 }
 
 export function Dashboard({ onAdd, onEdit, onNavigate }: Props) {
-  const { operations, settings, stashMoves } = useApp()
+  const { operations, settings, available } = useApp()
   const [selected, setSelected] = useState<Period | null>(null)
   const [current, setCurrent] = useState(() => currentPeriod('month'))
   useEffect(() => {
@@ -46,10 +46,6 @@ export function Dashboard({ onAdd, onEdit, onNavigate }: Props) {
   const monthOps = useMemo(() => operations.filter(o => o.date.startsWith(month)), [operations, month])
   const income = sumByType(monthOps, 'income')
   const expense = sumByType(monthOps, 'expense')
-  const available = useMemo(
-    () => totalBalance(operations) - movesNet(stashMoves),
-    [operations, stashMoves]
-  )
   const expenseByCat = useMemo(
     () => groupByCategory(monthOps.filter(o => o.type === 'expense')),
     [monthOps]
