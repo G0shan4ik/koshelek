@@ -122,6 +122,14 @@ export const localStore = {
   listStashMoves(): StashMove[] {
     return sortByDateDesc(moves())
   },
+  deleteStashMove(id: string): void {
+    const list = moves()
+    if (!list.some(m => m.id === id)) throw new Error('Запись уже удалена. Обнови страницу.')
+    write(MOVE_KEY, list.filter(m => m.id !== id))
+  },
+  updateNote(id: string, previous: string, note: string | null): void {
+    write(OPS_KEY, operations().map(o => o.id === id && o.note === previous ? { ...o, note } : o))
+  },
   addStashMove(input: StashMoveInput): StashMove {
     const move: StashMove = {
       ...input,

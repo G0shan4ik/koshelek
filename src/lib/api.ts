@@ -318,6 +318,19 @@ export const api = {
     return ((data ?? []) as StashMove[]).map(normalizeMove)
   },
 
+  async deleteStashMove(id: string): Promise<void> {
+    if (!supabase) return localStore.deleteStashMove(id)
+    const { error } = await supabase.from('stash_moves').delete().eq('id', id).select('id').single()
+    if (error) throw new Error('Не удалось удалить движение. Обнови страницу и проверь остаток.')
+  },
+
+  async updateNote(id: string, previous: string, note: string | null): Promise<void> {
+    if (!supabase) return localStore.updateNote(id, previous, note)
+    const { error } = await supabase.from('operations').update({ note })
+      .eq('id', id).eq('note', previous).select('id').single()
+    if (error) throw error
+  },
+
   async addStashMove(input: StashMoveInput): Promise<StashMove> {
     if (!supabase) return localStore.addStashMove(input)
     const { data: user } = await supabase.auth.getUser()

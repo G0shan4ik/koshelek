@@ -14,7 +14,7 @@ import {
   StashMoveInput
 } from '../lib/types'
 import { sortByDateDesc } from '../lib/stats'
-import { todayISO } from '../lib/format'
+import { formatOrig, todayISO } from '../lib/format'
 
 const SETTINGS_KEY = 'koshelok:settings'
 
@@ -63,6 +63,7 @@ interface AppContextValue {
   updateStash: (id: string, input: Partial<StashInput>) => Promise<void>
   deleteStash: (id: string) => Promise<void>
   closePiggy: (id: string, reason: 'return' | 'spent') => Promise<void>
+  deleteStashMove: (id: string) => Promise<void>
   addStashMove: (input: StashMoveInput) => Promise<void>
   refresh: () => Promise<void>
   resetLocalData: () => void
@@ -308,6 +309,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setStashMoves(prev => sortByDateDesc([move, ...prev]))
   }
 
+  const deleteStashMove = async (id: string): Promise<void> => {
+    const move = stashMoves.find(m => m.id === id)
+    const stash = stashes.find(s => s.id === move?.stash_id)
+    if (!move || !stash) throw new Error('Движение не найдено. Обнови страницу.')
+    const safe = stash.kind === 'safe'
+    if (move.type === 'in') {
+      const remaining = stashMoves.reduce((sum, m) => {
+        if (m.id === id || m.stash_id !== stash.id || (safe && m.currency !== move.currency)) return sum
+        const cents = Math.round((safe ? m.amount_orig ?? m.amount : m.amount) * 100)
+        return sum + (m.type === 'in' ? cents : -cents)
+      }, 0)
+      if (remaining < 0) {
+        throw new Error('Часть денег уже снята. Сначала отмени снятие или пополни ' +
+          (safe ? `сейф в ${move.currency}.` : 'копилку.'))
+      }
+    }
+
+    // Возвращённые средства должны быть доступны и после отмены снятия из архива.
+    if (stash.status === 'closed') {
+      await updateStash(stash.id, { status: 'open', closed_at: null, closed_reason: null })
+    }
+    try {
+      await api.deleteStashMove(id)
+    } catch (error) {
+      if (stash.status === 'closed') {
+        await updateStash(stash.id, { status: 'closed', closed_at: stash.closed_at, closed_reason: stash.closed_reason })
+      }
+      throw error
+    }
+    setStashMoves(prev => prev.filter(m => m.id !== id))
+
+    // Убираем только точный фрагмент автоподписи, не перезаписывая данные дохода.
+    const op = operations.find(o => o.id === move.operation_id)
+    if (move.type !== 'in' || !op?.note || op.type !== 'income') return
+    const sum = move.currency !== settings.currency ? formatOrig(move.amount_orig, move.currency) : String(move.amount)
+    const part = safe ? `${sum} в сейф` : `${sum} в копилку «${stash.name}»`
+    const sections = op.note.split(' · ')
+    const suffix = sections.pop()!
+    if (!suffix.startsWith('из них ')) return
+    const parts = suffix.slice('из них '.length).split(', ')
+    const index = parts.indexOf(part)
+    if (index < 0) return
+    parts.splice(index, 1)
+    if (parts.length) sections.push('из них ' + parts.join(', '))
+    const note = sections.join(' · ') || null
+    try {
+      await api.updateNote(op.id, op.note, note)
+      setOperations(prev => prev.map(o => o.id === op.id && o.note === op.note ? { ...o, note } : o))
+    } catch {
+      throw new Error('Движение удалено, баланс пересчитан. Не удалось обновить заметку дохода.')
+    }
+  }
+
   const closePiggy = async (id: string, reason: 'return' | 'spent'): Promise<void> => {
     const piggy = stashes.find(s => s.id === id)
     if (!piggy) return
@@ -442,6 +496,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteStash,
     closePiggy,
     addStashMove,
+    deleteStashMove,
     refresh: loadData,
     resetLocalData,
     importLocalData

@@ -252,6 +252,29 @@ h3 {
   font-size: 13.5px;
 }
 
+.move-delete {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--red);
+  background: transparent;
+}
+
+.move-delete:hover, .move-delete:active {
+  background: #ff6b6b18;
+}
+
+.move-delete:disabled {
+  opacity: 0.45;
+}
+
+.move-row strong {
+  overflow-wrap: anywhere;
+}
+
 .move-note {
   color: var(--muted);
   font-size: 12.5px;
