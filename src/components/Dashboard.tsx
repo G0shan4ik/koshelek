@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { formatMoney, monthTitle } from '../lib/format'
-import { groupByCategory, movesNet, sumByType } from '../lib/stats'
+import { formatMoney } from '../lib/format'
+import { groupByCategory, movesNet, sumByType, totalBalance } from '../lib/stats'
 import { Operation } from '../lib/types'
 import { CategoryLegend, DonutChart } from './DonutChart'
 import { PeriodPicker } from './PeriodPicker'
@@ -25,16 +25,30 @@ function greeting(): string {
 
 export function Dashboard({ onAdd, onEdit, onNavigate }: Props) {
   const { operations, settings, stashMoves } = useApp()
-  const [period, setPeriod] = useState<Period>(currentPeriod('month'))
+  const [selected, setSelected] = useState<Period | null>(null)
+  const [current, setCurrent] = useState(() => currentPeriod('month'))
+  useEffect(() => {
+    const refresh = () => {
+      const now = currentPeriod('month')
+      setCurrent(prev => now.value === prev.value ? prev : now)
+    }
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  const period = selected ?? current
   const month = period.value
   const cur = settings.currency
 
   const monthOps = useMemo(() => operations.filter(o => o.date.startsWith(month)), [operations, month])
   const income = sumByType(monthOps, 'income')
   const expense = sumByType(monthOps, 'expense')
-  const monthStashNet = useMemo(
-    () => movesNet(stashMoves.filter(m => m.date.startsWith(month))),
-    [stashMoves, month]
+  const available = useMemo(
+    () => totalBalance(operations) - movesNet(stashMoves),
+    [operations, stashMoves]
   )
   const expenseByCat = useMemo(
     () => groupByCategory(monthOps.filter(o => o.type === 'expense')),
@@ -53,11 +67,11 @@ export function Dashboard({ onAdd, onEdit, onNavigate }: Props) {
       </header>
 
       <section className="card balance-card">
-        <span className="balance-label">Баланс за {monthTitle(month).toLowerCase()}</span>
-        <span className="balance-value">{formatMoney(income - expense - monthStashNet, cur)}</span>
+        <span className="balance-label">Доступный баланс</span>
+        <span className="balance-value">{formatMoney(available, cur)}</span>
       </section>
 
-      <PeriodPicker period={period} onChange={p => setPeriod(p ?? currentPeriod('month'))} showKind={false} />
+      <PeriodPicker period={period} onChange={p => setSelected(p?.value === current.value ? null : p)} showKind={false} />
 
       <div className="stat-row">
         <div className="card stat-card">

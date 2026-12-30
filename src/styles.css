@@ -252,19 +252,34 @@ h3 {
   font-size: 13.5px;
 }
 
-.move-date {
+.move-note {
   color: var(--muted);
-  width: 92px;
-  flex-shrink: 0;
   font-size: 12.5px;
+  overflow-wrap: anywhere;
+  margin-top: 3px;
 }
 
-.move-note {
-  flex: 1;
+.history-link {
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}
+
+.history-link .piggy-name {
+  max-width: 100%;
+}
+
+.history-caption {
+  margin-top: 4px;
+  color: #a9acff;
+  font-size: 13px;
+}
+
+.piggy-heading {
+  overflow-wrap: anywhere;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .setaside {

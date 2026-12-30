@@ -1,8 +1,9 @@
 import { ChangeEvent, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { CURRENCIES, formatDateLong, formatMoney, formatOrig } from '../lib/format'
+import { CURRENCIES, formatMoney, formatOrig } from '../lib/format'
 import { exportCsv, exportJson, importJson } from '../lib/files'
-import { Category, Stash, StashMove } from '../lib/types'
+import { Category, Stash } from '../lib/types'
+import { StashHistory } from './StashHistory'
 import { CategoryModal } from './CategoryModal'
 import { StashMoveModal } from './StashMoveModal'
 
@@ -103,23 +104,6 @@ export function SettingsTab() {
       <span className="cat-row-count">{usageCount(c.id)}</span>
     </button>
   )
-
-  const moveRow = (m: StashMove) => {
-    const foreign = m.currency !== cur
-    return (
-      <div className="move-row" key={m.id}>
-        <span className="move-date">{formatDateLong(m.date)}</span>
-        <span className="move-note">{m.note ?? (m.type === 'in' ? 'Пополнение' : 'Снятие')}</span>
-        <span className="op-amount-col">
-          <span className={m.type === 'in' ? 'green' : 'red'}>
-            {m.type === 'in' ? '+' : '−'}
-            {foreign ? formatOrig(m.amount_orig, m.currency) : formatMoney(m.amount, cur)}
-          </span>
-          {foreign && <span className="op-sub">≈ {formatMoney(m.amount, cur)}</span>}
-        </span>
-      </div>
-    )
-  }
 
   return (
     <div className="page">
@@ -315,17 +299,7 @@ export function SettingsTab() {
             </div>
           </section>
 
-          <section className="card">
-            <h3>История сейфа</h3>
-            {safeMoves.length > 0 ? (
-              <div className="op-list">{safeMoves.map(m => moveRow(m))}</div>
-            ) : (
-              <div className="empty">
-                <span></span>
-                <p>Движений пока нет. Откладывай с дохода или пополняй вручную.</p>
-              </div>
-            )}
-          </section>
+          <StashHistory moves={safeMoves} currency={cur} />
         </>
       )}
 

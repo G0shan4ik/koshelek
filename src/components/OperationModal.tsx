@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { formatMoney, todayISO } from '../lib/format'
+import { formatMoney, formatOrig, todayISO } from '../lib/format'
 import { Operation, OperationType } from '../lib/types'
 
 export function OperationModal({ operation, onClose }: { operation: Operation | null; onClose: () => void }) {
@@ -9,7 +9,7 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
   const [type, setType] = useState<OperationType>(operation?.type ?? 'expense')
   const [currency, setCurrency] = useState(operation?.currency ?? settings.currency)
   const [rateStr, setRateStr] = useState('')
-  const [amount, setAmount] = useState(operation ? String(operation.amount).replace('.', ',') : '')
+  const [amount, setAmount] = useState(operation ? String(operation.amount_orig ?? operation.amount).replace('.', ',') : '')
   const [categoryId, setCategoryId] = useState<string | null>(operation?.category_id ?? null)
   const [date, setDate] = useState(operation?.date ?? todayISO())
   const [note, setNote] = useState(operation?.note ?? '')
@@ -68,72 +68,69 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
       setError('Укажи курс больше нуля')
       return
     }
-    const safeVal = parseSide(safeAmount)
-    const piggyEntries = piggies.map(p => ({ piggy: p, val: parseSide(sideAmounts[p.id] ?? '') }))
-    const sideTotal = safeVal + piggyEntries.reduce((s, e) => s + e.val, 0)
-    if (!Number.isFinite(safeVal) || safeVal < 0 || piggyEntries.some(e => !Number.isFinite(e.val) || e.val < 0)) {
+    const allocations = !operation && type === 'income'
+      ? [...(safe ? [safe] : []), ...piggies].map(stash => ({
+          stash,
+          cents: Math.round(parseSide(stash.kind === 'safe' ? safeAmount : sideAmounts[stash.id] ?? '') * 100)
+        }))
+      : []
+    if (allocations.some(a => !Number.isFinite(a.cents) || a.cents < 0)) {
       setError('Некорректная сумма отложения')
       return
     }
-    const baseValue = value * (Number.isFinite(rate) ? rate : 1)
-    if (!operation && type === 'income' && sideTotal > baseValue) {
+    const valueCents = Math.round(value * 100)
+    const total = allocations.reduce((sum, a) => sum + a.cents, 0)
+    if (total > valueCents) {
       setError('Отложить можно не больше суммы дохода')
+      return
+    }
+    // Округляем накопительный итог, чтобы при полном распределении не терять копейки.
+    let allocated = 0
+    const transfers = allocations.filter(a => a.cents > 0).map(({ stash, cents }) => {
+      const before = Math.round(allocated * rate)
+      allocated += cents
+      return { stash, amount_orig: cents / 100, amount: (Math.round(allocated * rate) - before) / 100 }
+    })
+    if (Math.round(valueCents * rate) <= 0 || transfers.some(t => t.amount <= 0)) {
+      setError('Слишком маленькая сумма после округления')
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const parts: string[] = []
-      if (!operation && type === 'income' && safe && safeVal > 0) parts.push(`${safeVal} в сейф`)
-      if (!operation && type === 'income') {
-        for (const e of piggyEntries) {
-          if (e.val > 0) parts.push(`${e.val} в копилку «${e.piggy.name}»`)
-        }
-      }
+      const parts = transfers.map(({ stash, amount_orig }) => {
+        const sum = isForeign ? formatOrig(amount_orig, currency) : String(amount_orig)
+        return stash.kind === 'safe' ? `${sum} в сейф` : `${sum} в копилку «${stash.name}»`
+      })
       const fullNote = [note.trim(), parts.length > 0 ? `из них ${parts.join(', ')}` : '']
         .filter(Boolean)
         .join(' · ')
       const input = {
         type,
-        amount: Math.round(value * (Number.isFinite(rate) ? rate : 1) * 100) / 100,
+        amount: Math.round(valueCents * rate) / 100,
         category_id: categoryId,
         note: fullNote || null,
         date,
         currency,
-        amount_orig: Math.round(value * 100) / 100,
-        rate: Number.isFinite(rate) ? rate : 1
+        amount_orig: valueCents / 100,
+        rate
       }
       if (operation) {
         await updateOperation(operation.id, input)
       } else {
         const created = await addOperation(input)
-        if (safe && safeVal > 0) {
+        for (const { stash, amount, amount_orig } of transfers) {
           await addStashMove({
-            stash_id: safe.id,
+            stash_id: stash.id,
             type: 'in',
-            amount: Math.round(safeVal * 100) / 100,
+            amount,
             note: 'С дохода',
             date,
             operation_id: created.id,
-            currency: settings.currency,
-            amount_orig: Math.round(safeVal * 100) / 100,
-            rate: 1
+            currency,
+            amount_orig,
+            rate
           })
-        }
-        for (const e of piggyEntries) {
-          if (e.val > 0) {
-            await addStashMove({
-              stash_id: e.piggy.id,
-              type: 'in',
-              amount: Math.round(e.val * 100) / 100,
-              note: 'С дохода',
-              date,
-              operation_id: created.id,
-              currency: settings.currency,
-              amount_orig: Math.round(e.val * 100) / 100,
-              rate: 1
-            })
-          }
         }
       }
       onClose()
@@ -227,7 +224,7 @@ export function OperationModal({ operation, onClose }: { operation: Operation | 
           {type === 'income' && !operation && (
             <>
               <label className="field-label">
-                Отложить с дохода{isForeign ? `, суммы в ${settings.currency}` : ''}
+                Отложить с дохода, {currency}
               </label>
               <div className="setaside">
                 <div className="setaside-col">

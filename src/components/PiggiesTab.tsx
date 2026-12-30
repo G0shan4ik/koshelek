@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { formatDateLong, formatMoney, formatOrig } from '../lib/format'
+import { formatMoney } from '../lib/format'
 import { stashBalance } from '../lib/stats'
 import { Stash } from '../lib/types'
+import { StashHistory } from './StashHistory'
 import { PiggyModal } from './PiggyModal'
 import { StashMoveModal } from './StashMoveModal'
 
@@ -15,12 +16,49 @@ export function PiggiesTab() {
   const [editing, setEditing] = useState<Stash | 'new' | null>(null)
   const [moving, setMoving] = useState<{ stash: Stash; type: 'in' | 'out' } | null>(null)
 
-  const piggyMoves = stashMoves.filter(m => allPiggies.some(p => p.id === m.stash_id))
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selected = allPiggies.find(p => p.id === selectedId)
+  const openHistory = (p: Stash) => {
+    setSelectedId(p.id)
+    window.scrollTo(0, 0)
+  }
   const totalSaved = piggies.reduce((s, p) => s + stashBalance(stashMoves, p.id), 0)
 
   const removeClosed = async (p: Stash) => {
     if (!window.confirm(`Удалить закрытую копилку «${p.name}» вместе с историей движений?`)) return
     await deleteStash(p.id)
+  }
+
+  const actions = (p: Stash) => (
+    <div className="piggy-actions">
+      <button className="btn btn-secondary" onClick={() => setMoving({ stash: p, type: 'in' })}>
+        Пополнить
+      </button>
+      <button className="btn btn-secondary" onClick={() => setMoving({ stash: p, type: 'out' })}>
+        Снять
+      </button>
+    </div>
+  )
+  const moveModal = moving && (
+    <StashMoveModal stash={moving.stash} initialType={moving.type} onClose={() => setMoving(null)} />
+  )
+
+  if (selected) {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <button className="icon-btn" aria-label="Назад к копилкам" onClick={() => setSelectedId(null)}>←</button>
+          <h1 className="piggy-heading">{selected.icon} {selected.name}</h1>
+        </header>
+        <section className="card balance-card">
+          <span className="balance-label">{selected.status === 'closed' ? 'Копилка закрыта' : 'В копилке'}</span>
+          <span className="balance-value">{formatMoney(stashBalance(stashMoves, selected.id), cur)}</span>
+          {selected.status !== 'closed' && actions(selected)}
+        </section>
+        <StashHistory moves={stashMoves.filter(m => m.stash_id === selected.id)} currency={cur} />
+        {moveModal}
+      </div>
+    )
   }
 
   return (
@@ -55,12 +93,13 @@ export function PiggiesTab() {
                   <span className="op-icon" style={{ background: p.color + '26' }}>
                     {p.icon}
                   </span>
-                  <div className="piggy-title">
+                  <button className="piggy-title history-link" onClick={() => openHistory(p)}>
                     <span className="piggy-name">{p.name}</span>
                     <span className="muted small">
                       {p.goal ? `${formatMoney(bal, cur)} из ${formatMoney(p.goal, cur)}` : formatMoney(bal, cur)}
                     </span>
-                  </div>
+                    <span className="history-caption">История ›</span>
+                  </button>
                   <button className="icon-btn" onClick={() => setEditing(p)} aria-label="Изменить копилку">
                     ✎
                   </button>
@@ -75,14 +114,7 @@ export function PiggiesTab() {
                     </div>
                   </>
                 )}
-                <div className="piggy-actions">
-                  <button className="btn btn-secondary" onClick={() => setMoving({ stash: p, type: 'in' })}>
-                    Пополнить
-                  </button>
-                  <button className="btn btn-secondary" onClick={() => setMoving({ stash: p, type: 'out' })}>
-                    Снять
-                  </button>
-                </div>
+                {actions(p)}
               </section>
             )
           })}
@@ -90,32 +122,6 @@ export function PiggiesTab() {
           <button className="btn btn-primary wide" onClick={() => setEditing('new')}>
             + Новая копилка
           </button>
-
-          {piggyMoves.length > 0 && (
-            <section className="card">
-              <h3>История движений</h3>
-              <div className="op-list">
-                {piggyMoves.slice(0, 20).map(m => {
-                  const p = allPiggies.find(x => x.id === m.stash_id)
-                  return (
-                    <div className="move-row" key={m.id}>
-                      <span className="move-date">{formatDateLong(m.date)}</span>
-                      <span className="move-note">
-                        {p?.icon} {m.note ?? p?.name}
-                      </span>
-                      <span className="op-amount-col">
-                        <span className={m.type === 'in' ? 'green' : 'red'}>
-                          {m.type === 'in' ? '+' : '−'}
-                          {m.currency !== cur ? formatOrig(m.amount_orig, m.currency) : formatMoney(m.amount, cur)}
-                        </span>
-                        {m.currency !== cur && <span className="op-sub">≈ {formatMoney(m.amount, cur)}</span>}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-          )}
         </>
       )}
 
@@ -127,13 +133,14 @@ export function PiggiesTab() {
               <span className="op-icon" style={{ background: p.color + '26' }}>
                 {p.icon}
               </span>
-              <div className="piggy-title">
+              <button className="piggy-title history-link" onClick={() => openHistory(p)}>
                 <span className="piggy-name">{p.name}</span>
                 <span className="muted small">
                   {p.closed_reason === 'spent' ? '💥 разбита' : '↩️ возвращено в баланс'}
                   {p.closed_at ? ` · ${new Date(p.closed_at).toLocaleDateString('ru-RU')}` : ''}
                 </span>
-              </div>
+                <span className="history-caption">История ›</span>
+              </button>
               <button className="icon-btn" onClick={() => removeClosed(p)} aria-label="Удалить навсегда">
                 ✕
               </button>
@@ -143,7 +150,7 @@ export function PiggiesTab() {
       )}
 
       {editing && <PiggyModal piggy={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      {moving && <StashMoveModal stash={moving.stash} initialType={moving.type} onClose={() => setMoving(null)} />}
+      {moveModal}
     </div>
   )
 }
